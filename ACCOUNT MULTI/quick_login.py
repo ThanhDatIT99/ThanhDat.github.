@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QLockFile
+from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from core.db import Database, data_root
@@ -11,17 +12,32 @@ from ui.dialogs import UnlockDialog
 from ui.window import MainWindow
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", type=Path, default=data_root())
-    parser.add_argument("--chrome", help="Override Chrome's executable path for local testing")
-    args = parser.parse_args()
-
-    app = QApplication(sys.argv[:1])
-    app.setApplicationName("ACCOUNT MULTI")
+def apply_theme(app):
     app.setStyle("Fusion")
+    palette = QPalette()
+    role = QPalette.ColorRole
+    for name, color in {
+        role.Window: "#f4f6fa",
+        role.WindowText: "#15233c",
+        role.Base: "#ffffff",
+        role.AlternateBase: "#eef4fb",
+        role.Text: "#15233c",
+        role.PlaceholderText: "#56657a",
+        role.Button: "#ffffff",
+        role.ButtonText: "#183256",
+        role.Highlight: "#3268b4",
+        role.HighlightedText: "#ffffff",
+        role.ToolTipBase: "#ffffff",
+        role.ToolTipText: "#15233c",
+    }.items():
+        palette.setColor(name, QColor(color))
+    for name in (role.WindowText, role.Text, role.ButtonText, role.PlaceholderText):
+        palette.setColor(QPalette.ColorGroup.Disabled, name, QColor("#56657a"))
+    app.setPalette(palette)
     app.setStyleSheet("""
         QMainWindow, QDialog { background: #f4f6fa; }
+        QLabel, QCheckBox, QStatusBar { color: #15233c; }
+        QToolTip { background: #ffffff; color: #15233c; border: 1px solid #cdd7e5; }
         QTabWidget::pane { border: 1px solid #d6deea; background: #f4f6fa; }
         QLabel#heading { font-size: 25px; font-weight: 700; color: #172948; }
         QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTableWidget {
@@ -40,6 +56,17 @@ def main():
         QPushButton#primary:hover { background: #1d4897; }
         QPushButton:disabled { color: #728098; }
     """)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-dir", type=Path, default=data_root())
+    parser.add_argument("--chrome", help="Override Chrome's executable path for local testing")
+    args = parser.parse_args()
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("ACCOUNT MULTI")
+    apply_theme(app)
     try:
         args.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         lock = QLockFile(str(args.data_dir / "application.lock"))

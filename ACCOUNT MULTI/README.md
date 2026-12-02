@@ -4,7 +4,7 @@
 
 ## Mở trên Windows 64-bit
 
-[Tải bản GUI cho Windows (.zip)](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/account-multi-v0.1.0/ACCOUNT-MULTI-Windows-x64.zip)
+[Tải bản GUI cho Windows (.zip)](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/account-multi-v0.1.1/ACCOUNT-MULTI-Windows-x64.zip)
 
 1. Cài **Google Chrome** nếu máy chưa có.
 2. Nhấp chuột phải tệp `ACCOUNT-MULTI-Windows-x64.zip` và chọn **Giải nén tất cả**.
