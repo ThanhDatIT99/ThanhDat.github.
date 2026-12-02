@@ -1,4 +1,5 @@
 import asyncio
+import faulthandler
 import tempfile
 from pathlib import Path
 from core.browser import Target
@@ -26,7 +27,6 @@ async def check():
             for session in sessions:
                 await session.close()
 
-asyncio.run(check())
 
 
 def check_gui():
@@ -115,6 +115,7 @@ def check_gui():
                 alpha_row = window.rows[accounts["alpha"]]
                 actions = window.accounts_table.cellWidget(alpha_row, 5)
                 buttons = {button.text(): button for button in actions.findChildren(QPushButton)}
+                print("Checking clipboard and account filter", flush=True)
                 buttons["Copy pass"].click()
                 assert app.clipboard().text() == "test-alpha"
                 assert window.clipboard_timer.interval() == 30000
@@ -131,6 +132,7 @@ def check_gui():
                 assert set(window.rows) == {accounts["alpha"]}
                 window.ready_filter.setCurrentIndex(0)
 
+                print("Checking data round trips", flush=True)
                 for suffix in (".txt", ".csv"):
                     export = Path(directory) / ("test-export" + suffix)
                     db.export_accounts(export)
@@ -140,6 +142,7 @@ def check_gui():
                     imported = next(row for row in other.accounts() if row["email"] == "alpha@example.test")
                     assert other.secret(imported["id"], "password") == "test-alpha"
                     other.conn.close()
+                print("Checking batch launch", flush=True)
                 launch = next(button for button in window.findChildren(QPushButton)
                               if button.text() == "Mở tất cả")
                 window.select_visible.click()
@@ -180,4 +183,11 @@ def check_gui():
     print("PASS: Windows GUI launch, separate persistent sessions, clipboard, TOTP, login filter and TXT/CSV round trips")
 
 
-check_gui()
+if __name__ == "__main__":
+    faulthandler.dump_traceback_later(90, exit=True)
+    try:
+        asyncio.run(check())
+        print("PASS: Chrome process startup", flush=True)
+        check_gui()
+    finally:
+        faulthandler.cancel_dump_traceback_later()
