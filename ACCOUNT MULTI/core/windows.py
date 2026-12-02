@@ -52,3 +52,27 @@ def tile_windows(pids, left, top, width, height):
         user32.ShowWindow(window, 9)  # SW_RESTORE
         moved += bool(user32.MoveWindow(window, left+x0, top+y0, x1-x0, y1-y0, True))
     return moved, len(windows)
+
+
+def window_bounds(user32, windows):
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.IsZoomed.argtypes = (wintypes.HWND,)
+    user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    for handle in windows:
+        rect = wintypes.RECT()
+        if not user32.IsIconic(handle) and not user32.IsZoomed(handle) and user32.GetWindowRect(handle, ctypes.byref(rect)):
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+    return None
+
+
+def visible_bounds(bounds):
+    if not bounds:
+        return None
+    x, y, width, height = bounds
+    if width < 200 or height < 150:
+        return None
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.MonitorFromRect.argtypes = (ctypes.POINTER(wintypes.RECT), wintypes.DWORD)
+    user32.MonitorFromRect.restype = wintypes.HANDLE
+    rect = wintypes.RECT(x, y, x + width, y + height)
+    return bounds if user32.MonitorFromRect(ctypes.byref(rect), 0) else None

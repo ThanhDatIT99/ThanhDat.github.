@@ -57,6 +57,9 @@ class Database:
                 account_group TEXT NOT NULL, password BLOB NOT NULL, recovery_email BLOB NOT NULL,
                 totp_secret BLOB NOT NULL, note BLOB NOT NULL, proxy BLOB NOT NULL,
                 profile_dir TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Đã đóng');
+            CREATE TABLE IF NOT EXISTS window_geometry (
+                account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                x INTEGER NOT NULL, y INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS assignments (
                 account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
                 site_id INTEGER REFERENCES sites(id) ON DELETE CASCADE,
@@ -262,7 +265,8 @@ class Database:
             "SELECT account_id, site_id FROM preset_items WHERE preset_id=?", (key,))]
 
     def settings(self):
-        return json.loads(self.meta("launch_settings") or "[4, 0, 1]")
+        settings = json.loads(self.meta("launch_settings") or "[4, 0, 1]")
+        return (settings + [12, 1][max(0, len(settings) - 3):])[:5]
 
     def save_settings(self, settings):
         with self.conn:
@@ -274,3 +278,16 @@ class Database:
     def save_chrome_executable(self, path):
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('chrome_executable',?)", (path,))
+
+    def window_geometry(self, account):
+        row = self.conn.execute(
+            "SELECT x,y,width,height FROM window_geometry WHERE account_id=?", (account,)).fetchone()
+        return tuple(row) if row else None
+
+    def save_window_geometry(self, account, bounds):
+        with self.conn:
+            self.conn.execute("""
+                INSERT INTO window_geometry VALUES (?,?,?,?,?)
+                ON CONFLICT(account_id) DO UPDATE SET
+                    x=excluded.x,y=excluded.y,width=excluded.width,height=excluded.height
+            """, (account, *bounds))

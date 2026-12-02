@@ -151,6 +151,12 @@ def check_gui():
                          "The batch button did not open both assigned websites")
                 wait_for(lambda: all(row["status"] == OPEN for row in window.account_list.values()),
                          "Both windows did not reach the opened status")
+                window.tile()
+                wait_for(lambda: "Đã xếp 2/2" in window.logs.toPlainText(), "Chrome windows did not tile")
+                wait_for(lambda: all(db.window_geometry(key) for key in accounts.values()),
+                         "Window geometry was not saved")
+                prior_bounds = {token: db.window_geometry(key) for token, key in accounts.items()}
+                assert prior_bounds["alpha"] != prior_bounds["beta"]
                 with lock:
                     assert requests["/start/alpha"] is None and requests["/start/beta"] is None
             finally:
@@ -158,6 +164,8 @@ def check_gui():
 
             db = Database(Path(directory))
             db.unlock("test master password")
+            assert db.settings() == [2, 0, 0, 12, 1]
+            assert all(db.window_geometry(key) == prior_bounds[token] for token, key in accounts.items())
             for token, site in sites.items():
                 db.save_site(site, token, base_url + "/return/" + token, "")
 

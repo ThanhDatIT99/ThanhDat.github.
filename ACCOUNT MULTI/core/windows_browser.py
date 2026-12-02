@@ -1,12 +1,14 @@
 """Run installed Chrome with its normal security settings and manage only its windows."""
 import asyncio
+import ctypes
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 from core.browser import BrowserManager
-from core.login import CLOSED, OPEN
-from core.windows import chrome_windows, close_windows, tile_windows
+from core.login import CLOSED, OPEN, OPENING
+from core.windows import chrome_windows, close_windows, tile_windows, visible_bounds, window_bounds
 
 
 def chrome_path():
@@ -25,6 +27,7 @@ class ChromeSession:
         self.profile = target.profile
         self.starting = True
         self.proxy = target.proxy
+        self.last_bounds = None
         self.process = self.launch(target)
 
     def launch(self, target):
@@ -32,13 +35,22 @@ class ChromeSession:
                 "--no-default-browser-check", "--disable-background-mode"]
         if target.proxy:
             args.append(f"--proxy-server={target.proxy}")
-        if target.bounds:
-            x, y, width, height = target.bounds
+        bounds = visible_bounds(target.bounds)
+        if bounds:
+            x, y, width, height = bounds
             args.extend((f"--window-position={x},{y}", f"--window-size={width},{height}"))
-        return subprocess.Popen(
-            [*args, target.url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        # Frozen applications supply a private DLL directory. Chrome needs the system default.
+        kernel = ctypes.windll.kernel32 if getattr(sys, "frozen", False) else None
+        if kernel:
+            kernel.SetDllDirectoryW(None)
+        try:
+            return subprocess.Popen(
+                [*args, target.url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            if kernel:
+                kernel.SetDllDirectoryW(ctypes.c_wchar_p(sys._MEIPASS))
 
     async def close(self):
         for _ in range(12):
@@ -64,25 +76,53 @@ class WindowsBrowserManager(BrowserManager):
                 raise
             raise OSError("Không khởi chạy được Google Chrome hoặc không mở được hồ sơ.") from error
 
-    async def open_target(self, context, target):
-        if context.starting:
-            context.starting = False
-            for _ in range(60):
-                if context.process.poll() is not None:
-                    self.closed(target.account, context)
-                    raise OSError("Chrome đã dừng trước khi mở hồ sơ. Hãy đóng cửa sổ của hồ sơ này và thử lại.")
-                if chrome_windows({context.process.pid})[1]:
-                    return OPEN
-                await asyncio.sleep(.2)
-            raise OSError("Chrome chưa hiện cửa sổ. Hãy kiểm tra màn hình và thử mở lại.")
-        else:
+    async def open_target(self, context, target, timeout=12, retries=1):
+        if not context.starting:
             if target.proxy != context.proxy:
                 raise OSError("Hãy đóng và mở lại hồ sơ để áp dụng proxy mới.")
             try:
                 context.launch(target)
             except OSError:
                 raise OSError("Không mở được trang đích trong hồ sơ Chrome.") from None
-        return OPEN
+            return OPEN
+
+        context.starting = False
+        loop = asyncio.get_running_loop()
+        for attempt in range(retries + 1):
+            deadline = loop.time() + timeout
+            while loop.time() < deadline:
+                if context.process.poll() is not None:
+                    break
+                user32, windows = chrome_windows({context.process.pid})
+                if windows:
+                    self.remember_bounds(target.account, context, user32, windows)
+                    return OPEN
+                await asyncio.sleep(.2)
+
+            result = context.process.poll()
+            if result == 0:
+                self.closed(target.account, context)
+                raise OSError("Hồ sơ có thể đang mở ở cửa sổ Chrome khác. Hãy đóng cửa sổ đó rồi thử lại.")
+            if attempt == retries:
+                if result is not None:
+                    self.closed(target.account, context)
+                raise OSError("Chrome chưa mở được cửa sổ. Hãy kiểm tra Chrome và thử lại.")
+
+            if result is None:
+                await context.close()
+            self.report(target.account, OPENING, f"{target.email} · Đang thử mở lại Chrome.")
+            await asyncio.sleep(.5)
+            try:
+                context.process = context.launch(target)
+            except OSError:
+                self.closed(target.account, context)
+                raise OSError("Không thể khởi chạy lại Chrome.") from None
+
+    def remember_bounds(self, account, context, user32, windows):
+        bounds = window_bounds(user32, windows)
+        if bounds and bounds != context.last_bounds:
+            context.last_bounds = bounds
+            self.geometry_changed.emit(account, bounds)
 
     async def monitor(self):
         while True:
@@ -91,8 +131,12 @@ class WindowsBrowserManager(BrowserManager):
                     continue
                 if context.process.poll() is not None:
                     self.closed(account, context)
-                elif self.last_status.get(account) == OPEN and not chrome_windows({context.process.pid})[1]:
-                    self.report(account, CLOSED)
+                else:
+                    user32, windows = chrome_windows({context.process.pid})
+                    if windows:
+                        self.remember_bounds(account, context, user32, windows)
+                    elif self.last_status.get(account) == OPEN:
+                        self.report(account, CLOSED)
             await asyncio.sleep(.5)
 
     async def close(self, account):
@@ -100,6 +144,10 @@ class WindowsBrowserManager(BrowserManager):
         if task is not None and account in self.contexts:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        context = self.contexts.get(account)
+        if context and context.process.poll() is None:
+            user32, windows = chrome_windows({context.process.pid})
+            self.remember_bounds(account, context, user32, windows)
         try:
             await super().close(account)
         except OSError:

@@ -110,8 +110,9 @@ class SettingsDialog(QDialog):
         form = QFormLayout(self)
         self.fields = []
         for value, label, low, high in zip(settings, (
-            "Số cửa sổ Chrome tối đa", "Trễ tối thiểu (giây)", "Trễ tối đa (giây)"
-        ), (1, 0, 0), (99, 300, 300)):
+            "Số cửa sổ Chrome tối đa", "Trễ tối thiểu (giây)", "Trễ tối đa (giây)",
+            "Thời gian chờ mở Chrome (giây)", "Số lần thử lại",
+        ), (1, 0, 0, 3, 0), (99, 300, 300, 120, 5)):
             spin = QSpinBox()
             spin.setRange(low, high)
             spin.setValue(value)
@@ -139,7 +140,7 @@ class SettingsDialog(QDialog):
         return [field.value() for field in self.fields]
 
     def accept(self):
-        _, minimum, maximum = self.data()
+        _, minimum, maximum, _, _ = self.data()
         if minimum > maximum:
             QMessageBox.warning(self, "Cài đặt", "Thời gian trễ tối đa phải từ mức tối thiểu trở lên.")
             return

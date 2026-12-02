@@ -51,6 +51,7 @@ class MainWindow(QMainWindow):
         self.worker.status.connect(self.update_status)
         self.worker.message.connect(self.log)
         self.worker.removed.connect(self.profile_removed)
+        self.worker.geometry_changed.connect(self.save_window_geometry)
         self.worker.ready.connect(self.on_browser_ready)
         self.worker.finished.connect(self.worker_finished)
         self.worker.start()
@@ -500,7 +501,8 @@ class MainWindow(QMainWindow):
                 except ValueError:
                     self.update_status(key, ERROR, f"{row['email']} · Proxy không hợp lệ. Hãy sửa tài khoản.")
                     continue
-                targets.append(Target(key, row["email"], self.profile(row), site["url"], proxy))
+                targets.append(Target(key, row["email"], self.profile(row), site["url"], proxy,
+                                      self.db.window_geometry(key)))
             else:
                 missing += 1
         if missing:
@@ -523,6 +525,10 @@ class MainWindow(QMainWindow):
     def tile(self):
         area = self.screen().availableGeometry()
         self.run_browser(self.worker.tile, area.x(), area.y(), area.width(), area.height())
+
+    def save_window_geometry(self, account, bounds):
+        if account in self.account_list and account not in self.pending_deletion:
+            self.db.save_window_geometry(account, bounds)
 
     def settings(self):
         dialog = SettingsDialog(self, self.db.settings(), self.db.chrome_executable())

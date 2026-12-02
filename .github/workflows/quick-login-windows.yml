@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 20
     env:
       APP_NAME: Multi-Account Quick Launcher
-      ARCHIVE: Multi-Account-Quick-Launcher-Windows-x64.zip
-      RELEASE_TAG: account-multi-v0.2.0
+      ASSET: Multi-Account-Quick-Launcher-Windows-x64.exe
+      RELEASE_TAG: account-multi-v0.3.0
       PYTHONIOENCODING: utf-8
     steps:
       - name: Download source and build
@@ -45,31 +45,34 @@ jobs:
             exit 1
           }
           $result | Write-Output
-          & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --distpath "$env:RUNNER_TEMP/dist" quick_login.py
+          & $python -m PyInstaller --noconfirm --onefile --windowed --name "$env:APP_NAME" --distpath "$env:RUNNER_TEMP/dist" quick_login.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item README.md "$env:RUNNER_TEMP/dist/$env:APP_NAME/"
+          Move-Item "$env:RUNNER_TEMP/dist/$env:APP_NAME.exe" "$env:RUNNER_TEMP/$env:ASSET"
       - name: Check desktop startup
         working-directory: ${{ runner.temp }}
         run: |
-          $exe = "dist/$env:APP_NAME/$env:APP_NAME.exe"
+          $exe = (Resolve-Path $env:ASSET).Path
           $data = Join-Path $env:RUNNER_TEMP "quick-login-smoke"
-          $process = Start-Process -FilePath $exe -ArgumentList '--data-dir', ('"' + $data + '"') -PassThru
+          $launcher = Start-Process -FilePath $exe -ArgumentList '--data-dir', ('"' + $data + '"') -PassThru
+          $gui = $null
           try {
-            $deadline = (Get-Date).AddSeconds(45)
+            $deadline = (Get-Date).AddSeconds(60)
             do {
               Start-Sleep -Milliseconds 500
-              $process.Refresh()
-              if ($process.HasExited) { throw "Desktop app exited before showing the unlock dialog." }
-              if ($process.MainWindowTitle -eq $env:APP_NAME) { break }
-            } while ((Get-Date) -lt $deadline)
-            if ($process.MainWindowTitle -ne $env:APP_NAME) { throw "Unlock dialog did not appear." }
+              $launcher.Refresh()
+              if ($launcher.HasExited) { throw "Desktop app exited before showing the unlock dialog." }
+              $gui = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq $env:APP_NAME } |
+                Select-Object -First 1
+            } while (!$gui -and (Get-Date) -lt $deadline)
+            if (!$gui) { throw "Unlock dialog did not appear." }
           } finally {
-            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+            if ($gui) { [void]$gui.CloseMainWindow() }
+            if (!$launcher.WaitForExit(5000)) {
+              Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $exe } | Stop-Process -ErrorAction SilentlyContinue
+            }
           }
-      - name: Create ZIP
-        working-directory: ${{ runner.temp }}
-        run: |
-          Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $env:ARCHIVE
       - name: Publish Windows download
         working-directory: ${{ runner.temp }}
         env:
@@ -79,12 +82,12 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             $assets = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if ($assets -contains $env:ARCHIVE) {
+            if ($assets -contains $env:ASSET) {
               Write-Output "Published asset already exists."
             } else {
-              gh release upload $env:RELEASE_TAG $env:ARCHIVE --repo $env:GITHUB_REPOSITORY
+              gh release upload $env:RELEASE_TAG $env:ASSET --repo $env:GITHUB_REPOSITORY
             }
           } else {
-            gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "Multi-Account Quick Launcher v0.2.0" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp Multi-Account Quick Launcher.exe. Cần cài Google Chrome."
+            gh release create $env:RELEASE_TAG $env:ASSET --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "Multi-Account Quick Launcher v0.3.0" --notes "Windows 64-bit. Nhấp đúp Multi-Account-Quick-Launcher-Windows-x64.exe. Cần cài Google Chrome."
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -23,6 +23,7 @@ class BrowserManager(QThread):
     message = pyqtSignal(str)
     ready = pyqtSignal()
     removed = pyqtSignal(str, bool)
+    geometry_changed = pyqtSignal(str, object)
 
     def __init__(self, parent=None, *, executable_path=None):
         super().__init__(parent)
@@ -77,14 +78,14 @@ class BrowserManager(QThread):
         self.last_status[account] = status
         self.status.emit(account, status, detail)
 
-    async def open_batch(self, targets, cap, minimum, maximum):
+    async def open_batch(self, targets, cap, minimum, maximum, timeout=12, retries=1):
         await self.closed_all.wait()
         if self.stop.is_set():
             return
         for target in targets:
             if target.account in self.tasks:
                 continue
-            task = asyncio.create_task(self.open_one(target, cap, minimum, maximum, self.generation))
+            task = asyncio.create_task(self.open_one(target, cap, minimum, maximum, self.generation, timeout, retries))
             self.tasks[target.account] = task
             task.add_done_callback(lambda finished, account=target.account: self.finish_open(account, finished))
 
@@ -93,7 +94,7 @@ class BrowserManager(QThread):
             self.tasks.pop(account)
         self.report_job(task)
 
-    async def open_one(self, target, cap, minimum, maximum, generation):
+    async def open_one(self, target, cap, minimum, maximum, generation, timeout, retries):
         account = target.account
         closure = self.account_closures.get(account)
         if closure is not None:
@@ -121,7 +122,7 @@ class BrowserManager(QThread):
                 return
             if self.last_status.get(account) == CLOSED:
                 self.report(account, OPENING)
-            status = await self.open_target(context, target)
+            status = await self.open_target(context, target, timeout, retries)
             self.report(account, status, "Đã mở " + target.email)
         except OSError as error:
             self.report(account, ERROR, f"{target.email} · {error}")
