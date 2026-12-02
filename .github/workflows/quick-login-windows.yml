@@ -62,7 +62,13 @@ jobs:
                       for session in sessions:
                           await session.close()
 
-          asyncio.run(check())
+          try:
+              asyncio.run(check())
+          except Exception:
+              import traceback
+              message = traceback.format_exc().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error::{message}")
+              raise
           '@ | & $python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright --distpath "$env:RUNNER_TEMP/dist" quick_login.py
