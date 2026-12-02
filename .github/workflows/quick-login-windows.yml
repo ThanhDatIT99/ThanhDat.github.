@@ -20,7 +20,7 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - name: Download source and build
-        timeout-minutes: 6
+        timeout-minutes: 5
         working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}

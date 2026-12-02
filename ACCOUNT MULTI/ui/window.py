@@ -279,7 +279,7 @@ class MainWindow(QMainWindow):
             if field == "totp_secret":
                 value = pyotp.TOTP("".join(value.split()).upper(), digits=6).now()
         except (ValueError, TypeError):
-            self.warn("Không thể đọc mật khẩu hoặc tạo mã TOTP. Hãy kiểm tra dữ liệu đã lưu.")
+            self.statusBar().showMessage("Không thể đọc mật khẩu hoặc tạo mã TOTP. Hãy kiểm tra dữ liệu đã lưu.", 7000)
             return
         self.clipboard_token = uuid4().hex.encode()
         mime = QMimeData()
