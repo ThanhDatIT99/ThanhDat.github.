@@ -16,7 +16,7 @@ jobs:
     env:
       APP_NAME: ACCOUNT MULTI
       ARCHIVE: ACCOUNT-MULTI-Windows-x64.zip
-      RELEASE_TAG: account-multi-v0.1.1
+      RELEASE_TAG: account-multi-v0.1.2
     steps:
       - name: Download source and build
         working-directory: ${{ runner.temp }}
@@ -35,6 +35,35 @@ jobs:
           $python = Join-Path $pythonHome.FullName "x64/python.exe"
           Set-Location (Join-Path $source.FullName "ACCOUNT MULTI")
           & $python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          import asyncio
+          import tempfile
+          from pathlib import Path
+          from core.browser import Target
+          from core.login import OPEN
+          from core.windows_browser import WindowsBrowserManager, chrome_windows
+
+          async def check():
+              manager = WindowsBrowserManager()
+              manager.contexts = {}
+              with tempfile.TemporaryDirectory() as directory:
+                  sessions = []
+                  try:
+                      for account in ("one", "two"):
+                          target = Target(account, account, Path(directory) / account, "about:blank")
+                          session = await manager.start_session(target)
+                          sessions.append(session)
+                          assert await manager.open_target(session, target) == OPEN
+                          assert chrome_windows({session.process.pid})[1]
+                          assert session.process.args[1:] == [f"--user-data-dir={target.profile}", "--new-window", "about:blank"]
+                      assert sessions[0].process.pid != sessions[1].process.pid
+                  finally:
+                      for session in sessions:
+                          await session.close()
+
+          asyncio.run(check())
+          '@ | & $python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright --distpath "$env:RUNNER_TEMP/dist" quick_login.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

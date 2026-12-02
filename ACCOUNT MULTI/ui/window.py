@@ -1,4 +1,5 @@
 import sqlite3
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from PyQt6.QtWidgets import (
 
 from core.browser import BrowserManager, Target
 from core.login import CLOSED, ERROR
+from core.windows_browser import WindowsBrowserManager
 from ui.dialogs import AccountDialog, SettingsDialog, SiteDialog
 
 
@@ -34,7 +36,8 @@ class MainWindow(QMainWindow):
         self.preset_tab()
         self.log_tab()
         self.refresh()
-        self.worker = BrowserManager(self, executable_path=executable_path)
+        manager = WindowsBrowserManager if sys.platform == "win32" else BrowserManager
+        self.worker = manager(self, executable_path=executable_path)
         self.worker.status.connect(self.update_status)
         self.worker.message.connect(self.log)
         self.worker.removed.connect(self.profile_removed)

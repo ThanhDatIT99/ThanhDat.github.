@@ -1,6 +1,7 @@
 import asyncio
 import math
 import random
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,18 +47,28 @@ class BrowserManager(QThread):
         self.account_closures = {}
         self.generation = 0
         try:
-            async with async_playwright() as playwright:
-                self.chrome = playwright.chromium
-                self.ready.emit()
-                monitor = asyncio.create_task(self.monitor())
-                await self.stop.wait()
-                monitor.cancel()
-                await asyncio.gather(monitor, return_exceptions=True)
-                await self.close_all()
+            async with self.driver():
+                await self.serve_sessions()
         except (Error, OSError):
             self.message.emit("Không khởi động được Playwright.")
         finally:
             self.loop = None
+
+    @asynccontextmanager
+    async def driver(self):
+        async with async_playwright() as playwright:
+            self.chrome = playwright.chromium
+            yield
+
+    async def serve_sessions(self):
+        self.ready.emit()
+        monitor = asyncio.create_task(self.monitor())
+        try:
+            await self.stop.wait()
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+            await self.close_all()
 
     def submit(self, operation, *args):
         loop = self.loop
@@ -113,30 +124,38 @@ class BrowserManager(QThread):
                                 self.report(account, CLOSED)
                                 return
                             self.report(account, OPENING)
-                            options = {"headless": False}
-                            if self.executable_path:
-                                options["executable_path"] = self.executable_path
-                            else:
-                                options["channel"] = "chrome"
-                            context = await self.chrome.launch_persistent_context(str(target.profile), **options)
+                            context = await self.start_session(target)
                             self.contexts[account] = context
-                            context.on("close", lambda _: self.closed(account, context))
                     if context is None:
                         await asyncio.sleep(.3)
             if self.closing or generation != self.generation:
                 return
-            page = context.pages[0] if context.pages else await context.new_page()
-            await page.goto(target.url, wait_until="domcontentloaded", timeout=25000)
-            await page.bring_to_front()
-            context.quick_login_page = page
-            context.quick_login_indicator = target.indicator
-            self.report(account, await session_status(page, target.indicator), "Đã mở " + target.email)
+            status = await self.open_target(context, target)
+            self.report(account, status, "Đã mở " + target.email)
         except Error:
             if self.last_status.get(account) != CLOSED:
                 self.report(account, ERROR, "Không mở được Chrome hoặc website cho " + target.email +
                             ". Kiểm tra Chrome, mạng và hồ sơ đang sử dụng.")
-        except OSError:
-            self.report(account, ERROR, "Không truy cập được hồ sơ Chrome của " + target.email + ".")
+        except OSError as error:
+            self.report(account, ERROR, f"{target.email} · {error}")
+
+    async def start_session(self, target):
+        options = {"headless": False}
+        if self.executable_path:
+            options["executable_path"] = self.executable_path
+        else:
+            options["channel"] = "chrome"
+        context = await self.chrome.launch_persistent_context(str(target.profile), **options)
+        context.on("close", lambda _: self.closed(target.account, context))
+        return context
+
+    async def open_target(self, context, target):
+        page = context.pages[0] if context.pages else await context.new_page()
+        await page.goto(target.url, wait_until="domcontentloaded", timeout=25000)
+        await page.bring_to_front()
+        context.quick_login_page = page
+        context.quick_login_indicator = target.indicator
+        return await session_status(page, target.indicator)
 
     def closed(self, account, context):
         if self.contexts.get(account) is context:

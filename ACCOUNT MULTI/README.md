@@ -4,7 +4,7 @@
 
 ## Mở trên Windows 64-bit
 
-[Tải bản GUI cho Windows (.zip)](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/account-multi-v0.1.1/ACCOUNT-MULTI-Windows-x64.zip)
+[Tải bản GUI cho Windows (.zip)](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/account-multi-v0.1.2/ACCOUNT-MULTI-Windows-x64.zip)
 
 1. Cài **Google Chrome** nếu máy chưa có.
 2. Nhấp chuột phải tệp `ACCOUNT-MULTI-Windows-x64.zip` và chọn **Giải nén tất cả**.
@@ -13,7 +13,7 @@
 
 ## Sử dụng
 
-- Trong tab **Thư viện website**, thêm mỗi URL một lần. Gmail, Google Drive và YouTube đã có sẵn. Trường **Dấu hiệu đăng nhập** nhận CSS selector hoặc `text:Nội dung`. Ứng dụng chỉ báo **Đã đăng nhập** khi thấy dấu hiệu đã cấu hình.
+- Trong tab **Thư viện website**, thêm mỗi URL một lần. Gmail, Google Drive và YouTube đã có sẵn. Trường **Dấu hiệu đăng nhập** nhận CSS selector hoặc `text:Nội dung`. Trên Windows, ACCOUNT MULTI mở Chrome trực tiếp và báo **Đã mở**. Bạn có thể kiểm tra trạng thái đăng nhập trên website.
 - Thêm tài khoản, rồi chọn **Trang đích** ở từng dòng. Dùng bộ lọc nhóm và **Chọn dòng hiển thị** để chọn theo nhóm. **Gán trang đích** áp dụng cho toàn bộ dòng đã đánh dấu, kể cả những dòng đang ẩn bởi bộ lọc.
 - Bấm **Mở tất cả** để mở các dòng đã đánh dấu. Lần đầu, tự đăng nhập trực tiếp trong cửa sổ Chrome của từng hồ sơ. Chọn **Đăng nhập bằng Google** nếu website có nút đó. **Đăng nhập lại** mở trang tài khoản Google trong hồ sơ tương ứng. Các lần sau Chrome dùng lại phiên còn hiệu lực.
 - **Cài đặt** điều chỉnh số cửa sổ mở cùng lúc và khoảng trễ ngẫu nhiên giữa các lần khởi chạy. Nếu đạt giới hạn, các tài khoản còn lại ở trạng thái **Đang chờ** tới khi có cửa sổ được đóng. Dùng **Đóng tất cả** để đóng phiên đang mở và hủy hàng chờ.
@@ -28,7 +28,7 @@ Trên Windows, SQLite và hồ sơ Chrome nằm trong `%LOCALAPPDATA%\MultiAccou
 
 ## Chạy từ mã nguồn
 
-Cần Python 3.11+, Google Chrome bản cài trên máy và môi trường đồ họa. Playwright dùng `channel="chrome"` và mở trình duyệt ở chế độ hiển thị.
+Cần Python 3.11+, Google Chrome bản cài trên máy và môi trường đồ họa. Trên Windows, ứng dụng mở Chrome đã cài với hồ sơ riêng. Trên các hệ điều hành khác, Playwright dùng `channel="chrome"` và mở cửa sổ hiển thị.
 
 ```sh
 python -m pip install -r requirements.txt
