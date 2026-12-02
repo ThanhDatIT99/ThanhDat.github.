@@ -27,3 +27,124 @@ async def check():
                 await session.close()
 
 asyncio.run(check())
+
+
+def check_gui():
+    import threading
+    from http.cookies import SimpleCookie
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from time import monotonic
+
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QPushButton
+
+    from core.db import Database
+    from ui.window import MainWindow
+
+    requests = {}
+    lock = threading.Lock()
+
+    class TestSite(BaseHTTPRequestHandler):
+        def do_GET(self):
+            cookie = SimpleCookie(self.headers.get("Cookie", ""))
+            account = cookie.get("account")
+            if self.path.startswith(("/start/", "/return/")):
+                with lock:
+                    requests[self.path] = account.value if account else None
+            page = b"<!doctype html><title>Account Multi test</title><p>Test website</p>"
+            self.send_response(200)
+            if self.path.startswith("/start/"):
+                token = self.path.removeprefix("/start/")
+                self.send_header("Set-Cookie", f"account={token}; Max-Age=3600; Path=/")
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), TestSite)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+
+    def wait_for(predicate, message):
+        deadline = monotonic() + 35
+        while not predicate():
+            if monotonic() >= deadline:
+                raise AssertionError(message)
+            QTest.qWait(50)
+
+    def opened(paths):
+        with lock:
+            return all(path in requests for path in paths)
+
+    def show(db):
+        window = MainWindow(db)
+        window.show()
+        wait_for(lambda: window.browser_ready, "Windows browser worker did not start")
+        return window
+
+    def close(window):
+        window.close()
+        wait_for(lambda: not window.isVisible() and not window.worker.isRunning(),
+                 "The application did not close its Chrome profiles")
+
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            db = Database(Path(directory))
+            db.unlock("test master password")
+            db.save_settings([2, 0, 0])
+            accounts = {}
+            sites = {}
+            for token in ("alpha", "beta"):
+                with db.conn:
+                    accounts[token] = db.save_account({"email": token + "@example.test"})
+                db.save_site(None, token, base_url + "/start/" + token, "")
+                sites[token] = next(row["id"] for row in db.sites() if row["name"] == token)
+                db.assign([(accounts[token], sites[token])])
+
+            window = show(db)
+            try:
+                launch = next(button for button in window.findChildren(QPushButton)
+                              if button.text() == "Mở tất cả")
+                window.select_visible.click()
+                launch.click()
+                wait_for(lambda: opened(["/start/alpha", "/start/beta"]),
+                         "The batch button did not open both assigned websites")
+                wait_for(lambda: all(row["status"] == OPEN for row in window.account_list.values()),
+                         "Both windows did not reach the opened status")
+                with lock:
+                    assert requests["/start/alpha"] is None and requests["/start/beta"] is None
+            finally:
+                close(window)
+
+            db = Database(Path(directory))
+            db.unlock("test master password")
+            for token, site in sites.items():
+                db.save_site(site, token, base_url + "/return/" + token, "")
+
+            window = show(db)
+            try:
+                for key in accounts.values():
+                    actions = window.accounts_table.cellWidget(window.rows[key], 5)
+                    next(button for button in actions.findChildren(QPushButton)
+                         if button.text() == "Mở").click()
+                wait_for(lambda: opened(["/return/alpha", "/return/beta"]),
+                         "The row buttons did not open both updated websites")
+                wait_for(lambda: all(row["status"] == OPEN for row in window.account_list.values()),
+                         "Both reopened windows did not reach the opened status")
+                with lock:
+                    assert requests["/return/alpha"] == "alpha", requests
+                    assert requests["/return/beta"] == "beta", requests
+            finally:
+                close(window)
+    finally:
+        server.shutdown()
+        server.server_close()
+    print("PASS: Windows GUI opened both assigned destinations and restored isolated sessions after restart")
+
+
+check_gui()

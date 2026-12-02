@@ -43,6 +43,7 @@ jobs:
             Write-Output "::error::Chrome smoke test failed: $detail"
             exit 1
           }
+          $result | Write-Output
           & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright --distpath "$env:RUNNER_TEMP/dist" quick_login.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.md "$env:RUNNER_TEMP/dist/$env:APP_NAME/"
@@ -75,7 +76,13 @@ jobs:
         run: |
           gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:RELEASE_TAG $env:ARCHIVE --clobber --repo $env:GITHUB_REPOSITORY
+            $assets = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($assets -contains $env:ARCHIVE) {
+              Write-Output "Published asset already exists."
+            } else {
+              gh release upload $env:RELEASE_TAG $env:ARCHIVE --repo $env:GITHUB_REPOSITORY
+            }
           } else {
             gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "ACCOUNT MULTI - Giai đoạn 1" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp ACCOUNT MULTI.exe. Cần cài Google Chrome."
           }
