@@ -3,7 +3,7 @@ name: Build ACCOUNT MULTI for Windows
 on:
   push:
     branches: [multi-account-quick-login]
-    paths: [.github/workflows/quick-login-windows.yml]
+    paths: [.github/workflows/quick-login-windows.yml, "ACCOUNT MULTI/core/windows_browser.py"]
   workflow_dispatch:
 
 permissions:

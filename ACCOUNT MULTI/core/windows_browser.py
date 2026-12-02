@@ -106,6 +106,8 @@ class WindowsBrowserManager(BrowserManager):
             if attempt == retries:
                 if result is not None:
                     self.closed(target.account, context)
+                else:
+                    context.starting = True
                 raise OSError("Chrome chưa mở được cửa sổ. Hãy kiểm tra Chrome và thử lại.")
 
             if result is None:
@@ -158,4 +160,8 @@ class WindowsBrowserManager(BrowserManager):
     async def tile(self, left, top, width, height):
         pids = {session.process.pid for session in self.contexts.values() if session.process.poll() is None}
         moved, total = tile_windows(pids, left, top, width, height)
+        for account, session in tuple(self.contexts.items()):
+            if session.process.poll() is None:
+                user32, windows = chrome_windows({session.process.pid})
+                self.remember_bounds(account, session, user32, windows)
         self.message.emit(f"Đã xếp {moved}/{total} cửa sổ." if total else "Chưa có cửa sổ Chrome để xếp.")
