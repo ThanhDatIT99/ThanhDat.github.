@@ -1,0 +1,63 @@
+name: Build Quick Login for Windows
+
+on:
+  push:
+    branches: [multi-account-quick-login]
+    paths: [.github/workflows/quick-login-windows.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      APP_NAME: Multi-Account Quick Login Tool
+      ARCHIVE: Multi-Account-Quick-Login-Windows-x64.zip
+      RELEASE_TAG: v0.1.0-quick-login
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+      - name: Build portable desktop app
+        run: |
+          python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright quick_login.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item README.md "dist/$env:APP_NAME/"
+      - name: Check desktop startup
+        run: |
+          $exe = "dist/$env:APP_NAME/$env:APP_NAME.exe"
+          $data = Join-Path $env:RUNNER_TEMP "quick-login-smoke"
+          $process = Start-Process -FilePath $exe -ArgumentList '--data-dir', ('"' + $data + '"') -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw "Desktop app exited before showing the unlock dialog." }
+              if ($process.MainWindowTitle -eq $env:APP_NAME) { break }
+            } while ((Get-Date) -lt $deadline)
+            if ($process.MainWindowTitle -ne $env:APP_NAME) { throw "Unlock dialog did not appear." }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - name: Create ZIP
+        run: |
+          Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $env:ARCHIVE
+      - name: Publish Windows download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:RELEASE_TAG $env:ARCHIVE --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "Multi-Account Quick Login Tool - Giai đoạn 1" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp Multi-Account Quick Login Tool.exe. Cần cài Google Chrome."
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
