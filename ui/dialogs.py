@@ -1,0 +1,127 @@
+from PyQt6.QtWidgets import (
+    QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
+    QMessageBox, QSpinBox,
+)
+
+from core.db import SENSITIVE
+
+LABELS = {
+    "email": "Email Google", "account_group": "Nhóm", "password": "Mật khẩu Google",
+    "recovery_email": "Email khôi phục", "totp_secret": "Khóa TOTP",
+    "note": "Ghi chú", "proxy": "Proxy (lưu cho giai đoạn sau)",
+}
+
+
+def buttons(dialog, layout):
+    box = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+    box.button(QDialogButtonBox.StandardButton.Save).setText("Lưu")
+    box.button(QDialogButtonBox.StandardButton.Cancel).setText("Hủy")
+    box.accepted.connect(dialog.accept)
+    box.rejected.connect(dialog.reject)
+    layout.addRow(box)
+
+
+class UnlockDialog(QDialog):
+    def __init__(self, db):
+        super().__init__()
+        self.db = db
+        self.first = db.meta("salt") is None
+        self.setWindowTitle("Multi-Account Quick Login Tool")
+        self.setMinimumWidth(410)
+        layout = QFormLayout(self)
+        layout.addRow(QLabel("Tạo mật khẩu chính" if self.first else "Mở khóa dữ liệu tài khoản"))
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        layout.addRow("Mật khẩu chính", self.password)
+        if self.first:
+            self.confirm = QLineEdit()
+            self.confirm.setEchoMode(QLineEdit.EchoMode.Password)
+            layout.addRow("Nhập lại mật khẩu", self.confirm)
+            layout.addRow(QLabel("Ít nhất 8 ký tự. Mật khẩu này dùng để giải mã dữ liệu đã lưu."))
+        buttons(self, layout)
+
+    def accept(self):
+        password = self.password.text()
+        if self.first and password != self.confirm.text():
+            QMessageBox.warning(self, "Mật khẩu chính", "Hai mật khẩu chưa khớp.")
+            return
+        try:
+            self.db.unlock(password)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Mật khẩu chính", str(exc))
+            return
+        self.password.clear()
+        if self.first:
+            self.confirm.clear()
+        super().accept()
+
+
+class AccountDialog(QDialog):
+    def __init__(self, parent, row=None):
+        super().__init__(parent)
+        self.setWindowTitle("Sửa tài khoản" if row else "Thêm tài khoản")
+        self.setMinimumWidth(450)
+        self.fields = {}
+        form = QFormLayout(self)
+        for key, label in LABELS.items():
+            value = QLineEdit()
+            value.setMaxLength(2048)
+            if key in SENSITIVE:
+                value.setEchoMode(QLineEdit.EchoMode.Password)
+                value.setPlaceholderText("Để trống để giữ giá trị đã lưu" if row else "Không bắt buộc")
+            elif row:
+                value.setText(row[key])
+            self.fields[key] = value
+            form.addRow(label, value)
+        self.clear = QCheckBox("Xóa giá trị đã lưu ở các ô bảo mật để trống")
+        if row:
+            form.addRow(self.clear)
+        buttons(self, form)
+
+    def data(self):
+        return {key: widget.text() for key, widget in self.fields.items()}
+
+
+class SiteDialog(QDialog):
+    def __init__(self, parent, row=None):
+        super().__init__(parent)
+        self.setWindowTitle("Sửa website" if row else "Thêm website")
+        self.setMinimumWidth(470)
+        form = QFormLayout(self)
+        self.fields = {}
+        for field, label in (("name", "Tên website"), ("url", "URL"), ("indicator", "Dấu hiệu đăng nhập")):
+            widget = QLineEdit(row[field] if row else "")
+            self.fields[field] = widget
+            form.addRow(label, widget)
+        self.fields["indicator"].setPlaceholderText("Tùy chọn: CSS selector hoặc text:Nội dung")
+        buttons(self, form)
+
+    def data(self):
+        return [self.fields[key].text().strip() for key in ("name", "url", "indicator")]
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, parent, settings):
+        super().__init__(parent)
+        self.setWindowTitle("Cài đặt mở cửa sổ")
+        form = QFormLayout(self)
+        self.fields = []
+        for value, label, low, high in zip(settings, (
+            "Số cửa sổ Chrome tối đa", "Trễ tối thiểu (giây)", "Trễ tối đa (giây)"
+        ), (1, 0, 0), (99, 300, 300)):
+            spin = QSpinBox()
+            spin.setRange(low, high)
+            spin.setValue(value)
+            self.fields.append(spin)
+            form.addRow(label, spin)
+        buttons(self, form)
+
+    def data(self):
+        return [field.value() for field in self.fields]
+
+    def accept(self):
+        _, minimum, maximum = self.data()
+        if minimum > maximum:
+            QMessageBox.warning(self, "Cài đặt", "Thời gian trễ tối đa phải từ mức tối thiểu trở lên.")
+            return
+        super().accept()
