@@ -65,8 +65,11 @@ def main():
     args = parser.parse_args()
 
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("ACCOUNT MULTI")
+    app.setApplicationName("Multi-Account Quick Launcher")
     apply_theme(app)
+    if sys.platform != "win32":
+        QMessageBox.information(None, app.applicationName(), "Ứng dụng này chạy trên Windows.")
+        return 1
     try:
         args.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         lock = QLockFile(str(args.data_dir / "application.lock"))

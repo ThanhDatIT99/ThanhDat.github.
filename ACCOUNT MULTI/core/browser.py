@@ -1,14 +1,11 @@
 import asyncio
-import math
 import random
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from playwright.async_api import Error, async_playwright
 from PyQt6.QtCore import QThread, pyqtSignal
 
-from core.login import CLOSED, ERROR, OPEN, OPENING, session_status
+from core.login import CLOSED, ERROR, OPENING
 
 
 @dataclass(frozen=True)
@@ -17,7 +14,8 @@ class Target:
     email: str
     profile: Path
     url: str
-    indicator: str = ""
+    proxy: str = ""
+    bounds: tuple[int, int, int, int] | None = None
 
 
 class BrowserManager(QThread):
@@ -47,18 +45,9 @@ class BrowserManager(QThread):
         self.account_closures = {}
         self.generation = 0
         try:
-            async with self.driver():
-                await self.serve_sessions()
-        except (Error, OSError):
-            self.message.emit("Không khởi động được Playwright.")
+            await self.serve_sessions()
         finally:
             self.loop = None
-
-    @asynccontextmanager
-    async def driver(self):
-        async with async_playwright() as playwright:
-            self.chrome = playwright.chromium
-            yield
 
     async def serve_sessions(self):
         self.ready.emit()
@@ -118,7 +107,7 @@ class BrowserManager(QThread):
                         if self.closing or generation != self.generation:
                             self.report(account, CLOSED)
                             return
-                        if len(self.contexts) < cap:
+                        if sum(self.last_status.get(key) != CLOSED for key in self.contexts) < cap:
                             await asyncio.sleep(random.uniform(minimum, maximum))
                             if self.closing or generation != self.generation:
                                 self.report(account, CLOSED)
@@ -130,52 +119,18 @@ class BrowserManager(QThread):
                         await asyncio.sleep(.3)
             if self.closing or generation != self.generation:
                 return
+            if self.last_status.get(account) == CLOSED:
+                self.report(account, OPENING)
             status = await self.open_target(context, target)
             self.report(account, status, "Đã mở " + target.email)
-        except Error:
-            if self.last_status.get(account) != CLOSED:
-                self.report(account, ERROR, "Không mở được Chrome hoặc website cho " + target.email +
-                            ". Kiểm tra Chrome, mạng và hồ sơ đang sử dụng.")
         except OSError as error:
             self.report(account, ERROR, f"{target.email} · {error}")
-
-    async def start_session(self, target):
-        options = {"headless": False}
-        if self.executable_path:
-            options["executable_path"] = self.executable_path
-        else:
-            options["channel"] = "chrome"
-        context = await self.chrome.launch_persistent_context(str(target.profile), **options)
-        context.on("close", lambda _: self.closed(target.account, context))
-        return context
-
-    async def open_target(self, context, target):
-        page = context.pages[0] if context.pages else await context.new_page()
-        await page.goto(target.url, wait_until="domcontentloaded", timeout=25000)
-        await page.bring_to_front()
-        context.quick_login_page = page
-        context.quick_login_indicator = target.indicator
-        return await session_status(page, target.indicator)
 
     def closed(self, account, context):
         if self.contexts.get(account) is context:
             self.contexts.pop(account)
             if account not in self.account_closures:
                 self.report(account, CLOSED)
-
-    async def monitor(self):
-        while True:
-            for account, context in tuple(self.contexts.items()):
-                page = getattr(context, "quick_login_page", None)
-                if not context.pages and account not in self.tasks:
-                    await context.close()
-                elif account not in self.tasks and page is not None and not page.is_closed():
-                    if self.last_status.get(account) == ERROR:
-                        continue
-                    status = await session_status(page, context.quick_login_indicator)
-                    if self.contexts.get(account) is context and self.last_status.get(account) != status:
-                        self.report(account, status)
-            await asyncio.sleep(1)
 
     async def close(self, account):
         closure = self.account_closures.get(account)
@@ -205,7 +160,7 @@ class BrowserManager(QThread):
             await self.close(account)
             if path.exists():
                 await asyncio.to_thread(shutil.rmtree, path)
-        except (OSError, Error):
+        except OSError:
             self.removed.emit(account, False)
         else:
             self.removed.emit(account, True)
@@ -227,38 +182,3 @@ class BrowserManager(QThread):
     async def shutdown(self):
         self.closing = True
         self.stop.set()
-
-    async def tile(self, left, top, width, height):
-        windows = []
-        for context in tuple(self.contexts.values()):
-            if not context.pages:
-                continue
-            try:
-                protocol = await context.new_cdp_session(context.pages[0])
-                window = await protocol.send("Browser.getWindowForTarget")
-                windows.append((protocol, window["windowId"]))
-            except Error:
-                continue
-        if not windows:
-            self.message.emit("Chưa có cửa sổ Chrome để xếp.")
-            return
-        columns = math.ceil(math.sqrt(len(windows)))
-        rows = math.ceil(len(windows) / columns)
-        failed = 0
-        for index, (protocol, window_id) in enumerate(windows):
-            row, column = divmod(index, columns)
-            x0, x1 = width * column // columns, width * (column + 1) // columns
-            y0, y1 = height * row // rows, height * (row + 1) // rows
-            try:
-                await protocol.send("Browser.setWindowBounds", {"windowId": window_id,
-                                    "bounds": {"windowState": "normal"}})
-                await protocol.send("Browser.setWindowBounds", {"windowId": window_id, "bounds": {
-                    "left": left + x0, "top": top + y0, "width": x1 - x0, "height": y1 - y0}})
-            except Error:
-                failed += 1
-            finally:
-                try:
-                    await protocol.detach()
-                except Error:
-                    pass
-        self.message.emit(f"Đã xếp {len(windows) - failed}/{len(windows)} cửa sổ.")

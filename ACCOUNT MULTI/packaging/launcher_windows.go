@@ -14,14 +14,14 @@ import (
 func showError(message string) {
 	dialog := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
 	text, _ := syscall.UTF16PtrFromString(strings.ReplaceAll(message, "\x00", ""))
-	title, _ := syscall.UTF16PtrFromString("ACCOUNT MULTI")
+	title, _ := syscall.UTF16PtrFromString("Multi-Account Quick Launcher")
 	dialog.Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 0x10)
 }
 
 func main() {
 	executable, err := os.Executable()
 	if err != nil {
-		showError("Không tìm thấy thư mục ACCOUNT MULTI.")
+		showError("Không tìm thấy thư mục Multi-Account Quick Launcher.")
 		return
 	}
 	root := filepath.Dir(executable)
@@ -29,7 +29,7 @@ func main() {
 	app := filepath.Join(root, "app", "quick_login.py")
 	for _, path := range []string{python, app} {
 		if _, err := os.Stat(path); err != nil {
-			showError("Hãy chọn Giải nén tất cả (Extract all) rồi mở ACCOUNT MULTI.exe trong thư mục đã giải nén.")
+			showError("Hãy chọn Giải nén tất cả (Extract all) rồi mở Multi-Account Quick Launcher.exe trong thư mục đã giải nén.")
 			return
 		}
 	}
@@ -42,6 +42,6 @@ func main() {
 		if message == "" {
 			message = err.Error()
 		}
-		showError("Không thể mở ACCOUNT MULTI.\n\n" + message)
+		showError("Không thể mở Multi-Account Quick Launcher.\n\n" + message)
 	}
 }

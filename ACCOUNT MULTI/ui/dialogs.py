@@ -1,6 +1,8 @@
+from pathlib import Path
+
 from PyQt6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
-    QMessageBox, QSpinBox,
+    QFileDialog, QHBoxLayout, QMessageBox, QPushButton, QSpinBox, QWidget,
 )
 
 from core.db import SENSITIVE
@@ -8,7 +10,7 @@ from core.db import SENSITIVE
 LABELS = {
     "email": "Email Google", "account_group": "Nhóm", "password": "Mật khẩu Google",
     "recovery_email": "Email khôi phục", "totp_secret": "Khóa TOTP",
-    "note": "Ghi chú", "proxy": "Proxy (lưu cho giai đoạn sau)",
+    "note": "Ghi chú", "proxy": "Proxy",
 }
 
 
@@ -26,7 +28,7 @@ class UnlockDialog(QDialog):
         super().__init__()
         self.db = db
         self.first = db.meta("salt") is None
-        self.setWindowTitle("ACCOUNT MULTI")
+        self.setWindowTitle("Multi-Account Quick Launcher")
         self.setMinimumWidth(410)
         layout = QFormLayout(self)
         layout.addRow(QLabel("Tạo mật khẩu chính" if self.first else "Mở khóa dữ liệu tài khoản"))
@@ -71,6 +73,8 @@ class AccountDialog(QDialog):
                 value.setPlaceholderText("Để trống để giữ giá trị đã lưu" if row else "Không bắt buộc")
             elif row:
                 value.setText(row[key])
+            if key == "proxy":
+                value.setToolTip("host:port hoặc host:port:user:pass. Nếu cần, nhập xác thực trong Chrome.")
             self.fields[key] = value
             form.addRow(label, value)
         self.clear = QCheckBox("Xóa giá trị đã lưu ở các ô bảo mật để trống")
@@ -89,19 +93,18 @@ class SiteDialog(QDialog):
         self.setMinimumWidth(470)
         form = QFormLayout(self)
         self.fields = {}
-        for field, label in (("name", "Tên website"), ("url", "URL"), ("indicator", "Dấu hiệu đăng nhập")):
+        for field, label in (("name", "Tên website"), ("url", "URL")):
             widget = QLineEdit(row[field] if row else "")
             self.fields[field] = widget
             form.addRow(label, widget)
-        self.fields["indicator"].setPlaceholderText("Tùy chọn: CSS selector hoặc text:Nội dung")
         buttons(self, form)
 
     def data(self):
-        return [self.fields[key].text().strip() for key in ("name", "url", "indicator")]
+        return [self.fields[key].text().strip() for key in ("name", "url")]
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, parent, settings):
+    def __init__(self, parent, settings, chrome_path=""):
         super().__init__(parent)
         self.setWindowTitle("Cài đặt mở cửa sổ")
         form = QFormLayout(self)
@@ -114,7 +117,23 @@ class SettingsDialog(QDialog):
             spin.setValue(value)
             self.fields.append(spin)
             form.addRow(label, spin)
+        path_row = QWidget()
+        path_layout = QHBoxLayout(path_row)
+        path_layout.setContentsMargins(0, 0, 0, 0)
+        self.chrome_path = QLineEdit(chrome_path)
+        self.chrome_path.setPlaceholderText("Tự tìm Chrome khi để trống")
+        browse = QPushButton("Chọn tệp")
+        browse.clicked.connect(self.browse)
+        path_layout.addWidget(self.chrome_path, 1)
+        path_layout.addWidget(browse)
+        form.addRow("Đường dẫn Chrome", path_row)
+        self.setMinimumWidth(540)
         buttons(self, form)
+
+    def browse(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Chọn Chrome", self.chrome_path.text(), "Chrome (chrome.exe)")
+        if path:
+            self.chrome_path.setText(path)
 
     def data(self):
         return [field.value() for field in self.fields]
@@ -124,4 +143,10 @@ class SettingsDialog(QDialog):
         if minimum > maximum:
             QMessageBox.warning(self, "Cài đặt", "Thời gian trễ tối đa phải từ mức tối thiểu trở lên.")
             return
+        chrome = self.chrome_path.text().strip()
+        if chrome:
+            path = Path(chrome)
+            if not path.is_absolute() or not path.is_file() or path.name.casefold() != "chrome.exe":
+                QMessageBox.warning(self, "Cài đặt", "Hãy chọn tệp chrome.exe đã cài đặt.")
+                return
         super().accept()

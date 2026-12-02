@@ -1,8 +1,8 @@
-# ACCOUNT MULTI
+# Multi-Account Quick Launcher
 
-Ứng dụng Windows quản lý tài khoản Google và mở nhiều website trong các hồ sơ Chrome riêng.
+Ứng dụng Windows quản lý tài khoản và mở website trong các hồ sơ Google Chrome riêng.
 
-- [Tải ACCOUNT MULTI cho Windows 64-bit](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/account-multi-v0.1.2/ACCOUNT-MULTI-Windows-x64.zip)
-- [Mã nguồn và hướng dẫn sử dụng](./ACCOUNT%20MULTI/)
+- [Tải bản Windows 64-bit (.zip)](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/account-multi-v0.2.0/Multi-Account-Quick-Launcher-Windows-x64.zip)
+- [Mã nguồn và hướng dẫn](./ACCOUNT%20MULTI/)
 
-Giải nén tệp ZIP, mở thư mục **ACCOUNT MULTI**, rồi nhấp đúp **ACCOUNT MULTI.exe**. Máy cần có Google Chrome.
+Giải nén ZIP, rồi mở **Multi-Account Quick Launcher.exe**. Máy cần có Google Chrome.

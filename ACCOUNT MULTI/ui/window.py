@@ -1,20 +1,27 @@
+import csv
 import sqlite3
-import sys
+from uuid import uuid4
+
+import pyotp
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QMimeData, Qt, QTimer
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout,
     QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QTabWidget, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
-from core.browser import BrowserManager, Target
+from core.browser import Target
 from core.login import CLOSED, ERROR
+from core.proxy import proxy_endpoint
 from core.windows_browser import WindowsBrowserManager
 from ui.dialogs import AccountDialog, SettingsDialog, SiteDialog
+
+
+CLIPBOARD_TAG = "application/x-quick-launcher-copy"
 
 
 class MainWindow(QMainWindow):
@@ -27,8 +34,12 @@ class MainWindow(QMainWindow):
         self.closing = False
         self.close_after_deletion = False
         self.browser_ready = False
-        self.setWindowTitle("ACCOUNT MULTI")
-        self.resize(1220, 730)
+        self.clipboard_token = b""
+        self.clipboard_timer = QTimer(self)
+        self.clipboard_timer.setSingleShot(True)
+        self.clipboard_timer.timeout.connect(self.clear_clipboard)
+        self.setWindowTitle("Multi-Account Quick Launcher")
+        self.resize(1360, 730)
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
         self.account_tab()
@@ -36,8 +47,7 @@ class MainWindow(QMainWindow):
         self.preset_tab()
         self.log_tab()
         self.refresh()
-        manager = WindowsBrowserManager if sys.platform == "win32" else BrowserManager
-        self.worker = manager(self, executable_path=executable_path)
+        self.worker = WindowsBrowserManager(self, executable_path=executable_path or db.chrome_executable())
         self.worker.status.connect(self.update_status)
         self.worker.message.connect(self.log)
         self.worker.removed.connect(self.profile_removed)
@@ -92,6 +102,12 @@ class MainWindow(QMainWindow):
         self.groups = QComboBox()
         self.groups.currentIndexChanged.connect(self.show_accounts)
         first.addWidget(self.groups)
+        self.ready_filter = QComboBox()
+        self.ready_filter.addItem("Mọi trạng thái đăng nhập", None)
+        self.ready_filter.addItem("Đã đăng nhập", True)
+        self.ready_filter.addItem("Chưa đăng nhập", False)
+        self.ready_filter.currentIndexChanged.connect(self.show_accounts)
+        first.addWidget(self.ready_filter)
         self.button("Thêm tài khoản", self.edit_account, first)
         self.button("Nhập tài khoản", self.import_accounts, first)
         self.button("Xuất tài khoản", self.export_accounts, first)
@@ -108,7 +124,7 @@ class MainWindow(QMainWindow):
         self.button("Lưu bộ cấu hình", self.save_preset, controls)
         launch = self.button("Mở tất cả", self.launch_selected, controls)
         launch.setObjectName("primary")
-        self.accounts_table = self.table(["Chọn", "Email", "Nhóm", "Trang đích", "Trạng thái", "Thao tác"])
+        self.accounts_table = self.table(["Chọn", "Email", "Nhóm", "Trang đích", "Trạng thái", "Thao tác", "Đã đăng nhập"])
         self.accounts_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.accounts_table, 1)
         bottom = self.toolbar(layout)
@@ -125,7 +141,7 @@ class MainWindow(QMainWindow):
         self.button("Sửa website", lambda: self.edit_site(edit=True), actions)
         self.button("Xóa website", self.delete_site, actions)
         actions.addStretch()
-        self.sites_table = self.table(["Tên website", "URL", "Dấu hiệu đăng nhập"])
+        self.sites_table = self.table(["Tên website", "URL"])
         self.sites_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.sites_table)
 
@@ -151,7 +167,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.logs)
 
     def warn(self, text):
-        QMessageBox.warning(self, "ACCOUNT MULTI", text)
+        QMessageBox.warning(self, "Multi-Account Quick Launcher", text)
 
     def confirm(self, text):
         return QMessageBox.question(self, "Xác nhận", text) == QMessageBox.StandardButton.Yes
@@ -189,7 +205,6 @@ class MainWindow(QMainWindow):
         for index, site in enumerate(self.site_list.values()):
             self.cell(self.sites_table, index, 0, site["name"], site["id"])
             self.cell(self.sites_table, index, 1, site["url"])
-            self.cell(self.sites_table, index, 2, site["indicator"])
         presets = self.db.presets()
         self.presets_table.setRowCount(len(presets))
         for index, preset in enumerate(presets):
@@ -198,9 +213,11 @@ class MainWindow(QMainWindow):
 
     def visible(self):
         group = self.groups.currentData()
+        ready = self.ready_filter.currentData()
         query = self.search.text().strip().casefold()
         return [row for row in self.account_list.values() if
                 (group is None or row["account_group"] == group) and
+                (ready is None or bool(row["login_ready"]) == ready) and
                 (query in row["email"].casefold() or query in row["account_group"].casefold())]
 
     def show_accounts(self):
@@ -232,13 +249,52 @@ class MainWindow(QMainWindow):
             toolbar = QHBoxLayout(actions)
             toolbar.setContentsMargins(3, 1, 3, 1)
             self.button("Mở", lambda _, account=key: self.launch([account]), toolbar)
-            relog = self.button("Đăng nhập lại", lambda _, account=key: self.relogin(account), toolbar)
-            relog.setToolTip("Mở trang quản lý đăng nhập Google trong hồ sơ này.")
+            self.button("Đóng", lambda _, account=key: self.run_browser(self.worker.close, account), toolbar)
             self.button("Sửa", lambda _, account=key: self.edit_account(account=account), toolbar)
+            self.button("Copy pass", lambda _, account=key: self.copy_secret(account, "password"), toolbar)
+            self.button("Copy 2FA", lambda _, account=key: self.copy_secret(account, "totp_secret"), toolbar)
             self.accounts_table.setCellWidget(index, 5, actions)
+
+            ready = QCheckBox()
+            ready.setAccessibleName("Đã đăng nhập " + row["email"])
+            ready.setChecked(bool(row["login_ready"]))
+            ready.toggled.connect(lambda on, account=key: self.mark_ready(account, on))
+            self.accounts_table.setCellWidget(index, 6, ready)
             if key == selected:
                 self.accounts_table.selectRow(index)
         self.update_count()
+
+    def mark_ready(self, key, ready):
+        self.db.set_login_ready(key, ready)
+        self.account_list[key] = dict(self.account_list[key], login_ready=int(ready))
+        if self.ready_filter.currentData() is not None:
+            QTimer.singleShot(0, self.show_accounts)
+
+    def copy_secret(self, key, field):
+        try:
+            value = self.db.secret(key, field)
+            if not value:
+                self.statusBar().showMessage("Tài khoản chưa lưu dữ liệu này.", 5000)
+                return
+            if field == "totp_secret":
+                value = pyotp.TOTP("".join(value.split()).upper(), digits=6).now()
+        except (ValueError, TypeError):
+            self.warn("Không thể đọc mật khẩu hoặc tạo mã TOTP. Hãy kiểm tra dữ liệu đã lưu.")
+            return
+        self.clipboard_token = uuid4().hex.encode()
+        mime = QMimeData()
+        mime.setText(value)
+        mime.setData(CLIPBOARD_TAG, self.clipboard_token)
+        QApplication.clipboard().setMimeData(mime)
+        self.clipboard_timer.start(30000)
+        self.statusBar().showMessage("Đã sao chép. Ứng dụng sẽ xóa nội dung này sau 30 giây.", 6000)
+
+    def clear_clipboard(self):
+        clipboard = QApplication.clipboard()
+        mime = clipboard.mimeData()
+        if self.clipboard_token and mime and bytes(mime.data(CLIPBOARD_TAG)) == self.clipboard_token:
+            clipboard.clear()
+        self.clipboard_token = b""
 
     def pick(self, account, on):
         if on:
@@ -356,7 +412,7 @@ class MainWindow(QMainWindow):
                     added, skipped = self.db.restore_accounts(path, password)
                 else:
                     added, skipped = self.db.import_accounts(path)
-            except (OSError, UnicodeError):
+            except (OSError, UnicodeError, csv.Error):
                 self.warn("Không đọc được tệp. Hãy lưu tệp dưới dạng UTF-8.")
             except ValueError as exc:
                 self.warn(str(exc))
@@ -367,17 +423,19 @@ class MainWindow(QMainWindow):
     def export_accounts(self):
         path, kind = QFileDialog.getSaveFileName(
             self, "Xuất tài khoản", "tai-khoan",
-            "Bản sao lưu mã hóa (*.qlbackup);;Danh sách CSV (*.csv)")
-        if path:
-            try:
-                if "*.qlbackup" in kind:
-                    self.db.backup_accounts(path if path.lower().endswith(".qlbackup") else path + ".qlbackup")
-                    self.log("Đã xuất bản sao lưu tài khoản mã hóa.")
-                else:
-                    self.db.export_accounts(path if path.lower().endswith(".csv") else path + ".csv")
-                    self.log("Đã xuất danh sách email, nhóm và trang đích.")
-            except OSError:
-                self.warn("Không thể ghi tệp xuất tài khoản.")
+            "Bản sao lưu mã hóa (*.qlbackup);;Tệp TXT (*.txt);;Tệp CSV (*.csv)")
+        if not path:
+            return
+        try:
+            if "*.qlbackup" in kind:
+                self.db.backup_accounts(path if path.lower().endswith(".qlbackup") else path + ".qlbackup")
+                self.log("Đã xuất bản sao lưu tài khoản mã hóa.")
+            elif self.confirm("Tệp TXT/CSV sẽ chứa mật khẩu và khóa TOTP dạng văn bản. Bạn muốn tiếp tục?"):
+                suffix = ".txt" if "*.txt" in kind else ".csv"
+                self.db.export_accounts(path if path.lower().endswith(suffix) else path + suffix)
+                self.log("Đã xuất danh sách tài khoản.")
+        except (OSError, ValueError):
+            self.warn("Không thể ghi tệp xuất tài khoản.")
 
     def export_log(self):
         path, _ = QFileDialog.getSaveFileName(self, "Xuất nhật ký", "nhat-ky.txt", "TXT (*.txt)")
@@ -412,6 +470,7 @@ class MainWindow(QMainWindow):
         self.checked = {account for account, _ in pairs}
         self.search.clear()
         self.groups.setCurrentIndex(0)
+        self.ready_filter.setCurrentIndex(0)
         self.refresh()
         self.tabs.setCurrentIndex(0)
         if launch:
@@ -436,25 +495,23 @@ class MainWindow(QMainWindow):
             row = self.account_list[key]
             site = self.site_list.get(row["site_id"])
             if site:
-                targets.append(Target(key, row["email"], self.profile(row), site["url"], site["indicator"]))
+                try:
+                    proxy = proxy_endpoint(self.db.secret(key, "proxy"))
+                except ValueError:
+                    self.update_status(key, ERROR, f"{row['email']} · Proxy không hợp lệ. Hãy sửa tài khoản.")
+                    continue
+                targets.append(Target(key, row["email"], self.profile(row), site["url"], proxy))
             else:
                 missing += 1
         if missing:
             self.log(f"Bỏ qua {missing} tài khoản chưa có trang đích.")
         if targets:
             self.run_browser(self.worker.open_batch, targets, *self.db.settings())
-        elif not missing:
+        elif not accounts:
             self.warn("Hãy đánh dấu ít nhất một tài khoản.")
 
     def launch_selected(self):
         self.launch(self.checked)
-
-    def relogin(self, key):
-        if key in self.pending_deletion:
-            return
-        row = self.account_list[key]
-        target = Target(key, row["email"], self.profile(row), "https://accounts.google.com/")
-        self.run_browser(self.worker.open_batch, [target], *self.db.settings())
 
     def close_selected(self):
         key = self.selected(self.accounts_table, 1)
@@ -468,9 +525,12 @@ class MainWindow(QMainWindow):
         self.run_browser(self.worker.tile, area.x(), area.y(), area.width(), area.height())
 
     def settings(self):
-        dialog = SettingsDialog(self, self.db.settings())
+        dialog = SettingsDialog(self, self.db.settings(), self.db.chrome_executable())
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.db.save_settings(dialog.data())
+            chrome_path = dialog.chrome_path.text().strip()
+            self.db.save_chrome_executable(chrome_path)
+            self.worker.executable_path = chrome_path
             self.log("Đã lưu cài đặt cho các lượt mở mới.")
 
     def on_browser_ready(self):
@@ -501,6 +561,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self.close)
 
     def closeEvent(self, event):
+        self.clear_clipboard()
         if self.pending_deletion and self.worker.isRunning():
             event.ignore()
             self.close_after_deletion = True

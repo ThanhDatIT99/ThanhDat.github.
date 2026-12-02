@@ -14,9 +14,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      APP_NAME: ACCOUNT MULTI
-      ARCHIVE: ACCOUNT-MULTI-Windows-x64.zip
-      RELEASE_TAG: account-multi-v0.1.2
+      APP_NAME: Multi-Account Quick Launcher
+      ARCHIVE: Multi-Account-Quick-Launcher-Windows-x64.zip
+      RELEASE_TAG: account-multi-v0.2.0
       PYTHONIOENCODING: utf-8
     steps:
       - name: Download source and build
@@ -44,7 +44,7 @@ jobs:
             exit 1
           }
           $result | Write-Output
-          & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright --distpath "$env:RUNNER_TEMP/dist" quick_login.py
+          & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --distpath "$env:RUNNER_TEMP/dist" quick_login.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.md "$env:RUNNER_TEMP/dist/$env:APP_NAME/"
       - name: Check desktop startup
@@ -84,6 +84,6 @@ jobs:
               gh release upload $env:RELEASE_TAG $env:ARCHIVE --repo $env:GITHUB_REPOSITORY
             }
           } else {
-            gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "ACCOUNT MULTI - Giai đoạn 1" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp ACCOUNT MULTI.exe. Cần cài Google Chrome."
+            gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "Multi-Account Quick Launcher v0.2.0" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp Multi-Account Quick Launcher.exe. Cần cài Google Chrome."
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

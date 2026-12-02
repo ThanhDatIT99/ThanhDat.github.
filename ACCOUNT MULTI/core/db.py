@@ -10,6 +10,7 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidTag
 
 from core.vault import Vault
+from core.proxy import proxy_endpoint
 
 SENSITIVE = ("password", "recovery_email", "totp_secret", "note", "proxy")
 FIELDS = ("email", "account_group", *SENSITIVE)
@@ -68,6 +69,10 @@ class Database:
                 site_id INTEGER REFERENCES sites(id) ON DELETE CASCADE,
                 PRIMARY KEY(preset_id, account_id));
         """)
+        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(accounts)")}
+        if "login_ready" not in columns:
+            with self.conn:
+                self.conn.execute("ALTER TABLE accounts ADD COLUMN login_ready INTEGER NOT NULL DEFAULT 0")
         self.vault = None
 
     def meta(self, key):
@@ -98,7 +103,7 @@ class Database:
 
     def accounts(self):
         return list(self.conn.execute("""
-            SELECT a.id, a.email, a.account_group, a.profile_dir, a.status, t.site_id
+            SELECT a.id, a.email, a.account_group, a.profile_dir, a.status, a.login_ready, t.site_id
             FROM accounts a LEFT JOIN assignments t ON t.account_id=a.id AND t.is_primary=1
             ORDER BY a.email
         """))
@@ -109,6 +114,7 @@ class Database:
             raise ValueError("Địa chỉ email không hợp lệ.")
         row = self.conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
         account_id = row["id"] if row else uuid4().hex
+        proxy_endpoint(fields.get("proxy", ""))
         encrypted = []
         for field in SENSITIVE:
             value = fields.get(field, "")
@@ -131,7 +137,8 @@ class Database:
         with open(filename, encoding="utf-8-sig", newline="") as file:
             first = file.readline()
             file.seek(0)
-            reader = csv.reader(file, delimiter="|" if "|" in first else ",")
+            delimiter = "|" if Path(filename).suffix.lower() == ".txt" or first.rstrip("\r\n") == "email|pass|recovery|2fa_secret" else ","
+            reader = csv.reader(file, delimiter=delimiter, strict=True)
             added = skipped = 0
             with self.conn:
                 for line, values in enumerate(reader, 1):
@@ -193,20 +200,34 @@ class Database:
         except (KeyError, TypeError, AttributeError, UnicodeError, ValueError):
             raise ValueError("Tệp sao lưu không hợp lệ.") from None
 
+    def secret(self, account, field):
+        if field not in SENSITIVE:
+            raise ValueError("Trường bảo mật không hợp lệ.")
+        row = self.conn.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
+        if row is None:
+            return ""
+        try:
+            return self.vault.decrypt(row[field], account + ":" + field)
+        except (InvalidTag, ValueError):
+            raise ValueError("Không đọc được trường bảo mật của tài khoản.") from None
+
+    def set_login_ready(self, account, ready):
+        with self.conn:
+            self.conn.execute("UPDATE accounts SET login_ready=? WHERE id=?", (int(ready), account))
+
     def export_accounts(self, filename):
+        delimiter = "|" if Path(filename).suffix.lower() == ".txt" else ","
         with open(filename, "w", encoding="utf-8-sig", newline="") as file:
-            writer = csv.writer(file)
-            writer.writerow(["email", "group", "site"])
-            sites = {site["id"]: site["name"] for site in self.sites()}
+            writer = csv.writer(file, delimiter=delimiter)
+            writer.writerow(("email", "pass", "recovery", "2fa_secret"))
             for row in self.accounts():
-                values = (row["email"], row["account_group"], sites.get(row["site_id"], ""))
-                writer.writerow("'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
-                                for value in values)
+                writer.writerow((row["email"], *(self.secret(row["id"], key)
+                                 for key in ("password", "recovery_email", "totp_secret"))))
 
     def sites(self):
         return list(self.conn.execute("SELECT * FROM sites ORDER BY name COLLATE NOCASE"))
 
-    def save_site(self, site_id, name, url, indicator):
+    def save_site(self, site_id, name, url, indicator=""):
         if not name:
             raise ValueError("Hãy nhập tên website.")
         validate_url(url)
@@ -246,3 +267,10 @@ class Database:
     def save_settings(self, settings):
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('launch_settings',?)", (json.dumps(settings),))
+
+    def chrome_executable(self):
+        return self.meta("chrome_executable") or ""
+
+    def save_chrome_executable(self, path):
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('chrome_executable',?)", (path,))

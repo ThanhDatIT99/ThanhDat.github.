@@ -19,7 +19,7 @@ async def check():
                 assert chrome_windows({session.process.pid})[1]
                 assert session.process.args[1:] == [
                         f"--user-data-dir={target.profile}", "--no-first-run",
-                        "--disable-background-mode", "--new-window", "about:blank",
+                        "--no-default-browser-check", "--disable-background-mode", "about:blank",
                     ]
             assert sessions[0].process.pid != sessions[1].process.pid
         finally:
@@ -31,9 +31,10 @@ asyncio.run(check())
 
 def check_gui():
     import threading
+    import pyotp
     from http.cookies import SimpleCookie
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from time import monotonic
+    from time import monotonic, time
 
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication, QPushButton
@@ -101,13 +102,44 @@ def check_gui():
             sites = {}
             for token in ("alpha", "beta"):
                 with db.conn:
-                    accounts[token] = db.save_account({"email": token + "@example.test"})
+                    accounts[token] = db.save_account({
+                        "email": token + "@example.test", "password": "test-" + token,
+                        "totp_secret": "JBSWY3DPEHPK3PXP",
+                    })
                 db.save_site(None, token, base_url + "/start/" + token, "")
                 sites[token] = next(row["id"] for row in db.sites() if row["name"] == token)
                 db.assign([(accounts[token], sites[token])])
 
             window = show(db)
             try:
+                alpha_row = window.rows[accounts["alpha"]]
+                actions = window.accounts_table.cellWidget(alpha_row, 5)
+                buttons = {button.text(): button for button in actions.findChildren(QPushButton)}
+                buttons["Copy pass"].click()
+                assert app.clipboard().text() == "test-alpha"
+                assert window.clipboard_timer.interval() == 30000
+                window.clipboard_timer.start(50)
+                wait_for(lambda: not app.clipboard().text(), "The password clipboard did not clear")
+                buttons["Copy 2FA"].click()
+                expected = pyotp.TOTP("JBSWY3DPEHPK3PXP")
+                assert app.clipboard().text() in (expected.now(), expected.at(time() - 1))
+                app.clipboard().setText("unrelated")
+                window.clear_clipboard()
+                assert app.clipboard().text() == "unrelated"
+                window.accounts_table.cellWidget(alpha_row, 6).click()
+                window.ready_filter.setCurrentIndex(1)
+                assert set(window.rows) == {accounts["alpha"]}
+                window.ready_filter.setCurrentIndex(0)
+
+                for suffix in (".txt", ".csv"):
+                    export = Path(directory) / ("test-export" + suffix)
+                    db.export_accounts(export)
+                    other = Database(Path(directory) / ("import" + suffix))
+                    other.unlock("another test master password")
+                    assert other.import_accounts(export) == (2, 0)
+                    imported = next(row for row in other.accounts() if row["email"] == "alpha@example.test")
+                    assert other.secret(imported["id"], "password") == "test-alpha"
+                    other.conn.close()
                 launch = next(button for button in window.findChildren(QPushButton)
                               if button.text() == "Mở tất cả")
                 window.select_visible.click()
@@ -128,6 +160,7 @@ def check_gui():
 
             window = show(db)
             try:
+                assert window.account_list[accounts["alpha"]]["login_ready"] == 1
                 for key in accounts.values():
                     actions = window.accounts_table.cellWidget(window.rows[key], 5)
                     next(button for button in actions.findChildren(QPushButton)
@@ -144,7 +177,7 @@ def check_gui():
     finally:
         server.shutdown()
         server.server_close()
-    print("PASS: Windows GUI opened both assigned destinations and restored isolated sessions after restart")
+    print("PASS: Windows GUI launch, separate persistent sessions, clipboard, TOTP, login filter and TXT/CSV round trips")
 
 
 check_gui()
