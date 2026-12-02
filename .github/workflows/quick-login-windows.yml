@@ -17,6 +17,7 @@ jobs:
       APP_NAME: ACCOUNT MULTI
       ARCHIVE: ACCOUNT-MULTI-Windows-x64.zip
       RELEASE_TAG: account-multi-v0.1.2
+      PYTHONIOENCODING: utf-8
     steps:
       - name: Download source and build
         working-directory: ${{ runner.temp }}
