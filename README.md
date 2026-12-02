@@ -4,9 +4,11 @@
 
 ## Mở trên Windows 64-bit
 
+[Tải bản GUI cho Windows (.zip)](https://github.com/ThanhDatIT99/ThanhDat.github./releases/download/v0.1.0-quick-login/Multi-Account-Quick-Login-Windows-x64.zip)
+
 1. Cài **Google Chrome** nếu máy chưa có.
 2. Nhấp chuột phải tệp `Multi-Account-Quick-Login-Windows-x64.zip` và chọn **Giải nén tất cả**.
-3. Nhấp đúp **Multi-Account Quick Login Tool.exe** trong thư mục đã giải nén. Bản này đã kèm Python và các thư viện. Giữ thư mục `app` và `runtime` cạnh tệp EXE.
+3. Nhấp đúp **Multi-Account Quick Login Tool.exe** trong thư mục đã giải nén. Bản này đã kèm Python và các thư viện. Giữ tệp EXE và các thư mục đi kèm trong cùng thư mục đã giải nén.
 4. Tạo mật khẩu chính để khởi tạo dữ liệu. Dùng mật khẩu này mỗi lần mở ứng dụng.
 
 ## Sử dụng
