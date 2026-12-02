@@ -8,7 +8,7 @@ from core.windows_browser import WindowsBrowserManager, chrome_windows
 async def check():
     manager = WindowsBrowserManager()
     manager.contexts = {}
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         sessions = []
         try:
             for account in ("one", "two"):
@@ -17,7 +17,10 @@ async def check():
                 sessions.append(session)
                 assert await manager.open_target(session, target) == OPEN
                 assert chrome_windows({session.process.pid})[1]
-                assert session.process.args[1:] == [f"--user-data-dir={target.profile}", "--new-window", "about:blank"]
+                assert session.process.args[1:] == [
+                        f"--user-data-dir={target.profile}", "--no-first-run",
+                        "--disable-background-mode", "--new-window", "about:blank",
+                    ]
             assert sessions[0].process.pid != sessions[1].process.pid
         finally:
             for session in sessions:

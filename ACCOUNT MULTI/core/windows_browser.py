@@ -55,19 +55,22 @@ class ChromeSession:
 
     def launch(self, url):
         return subprocess.Popen(
-            [str(self.executable), f"--user-data-dir={self.profile}", "--new-window", url],
+            [str(self.executable), f"--user-data-dir={self.profile}", "--no-first-run",
+             "--disable-background-mode", "--new-window", url],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
 
     async def close(self):
-        user32, windows = chrome_windows({self.process.pid})
-        user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-        for window in windows:
-            user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
-        for _ in range(30):
+        for _ in range(12):
             if self.process.poll() is not None:
                 return
-            await asyncio.sleep(.2)
+            user32, windows = chrome_windows({self.process.pid})
+            user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+            for window in windows:
+                user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
+            await asyncio.sleep(1)
+        if self.process.poll() is not None:
+            return
         raise OSError("Hãy thoát Chrome của hồ sơ này rồi thử lại.")
 
 
