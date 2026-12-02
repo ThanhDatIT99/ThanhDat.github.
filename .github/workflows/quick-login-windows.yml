@@ -18,19 +18,29 @@ jobs:
       ARCHIVE: Multi-Account-Quick-Login-Windows-x64.zip
       RELEASE_TAG: v0.1.0-quick-login
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          architecture: x64
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
-      - name: Build portable desktop app
+      - name: Download source and build
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright quick_login.py
+          curl.exe --fail --silent --show-error --location --header "Authorization: Bearer $env:GH_TOKEN" --output quick-login-source.zip "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/zipball/$env:GITHUB_SHA"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item README.md "dist/$env:APP_NAME/"
+          Expand-Archive quick-login-source.zip -DestinationPath quick-login-source
+          $source = Get-ChildItem quick-login-source -Directory | Select-Object -First 1
+          $pythonHome = Get-ChildItem "$env:RUNNER_TOOL_CACHE/Python" -Directory |
+            Where-Object { $_.Name -match '^3\.12\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          if (!$pythonHome) { throw "Python 3.12 not found in runner tool cache." }
+          $python = Join-Path $pythonHome.FullName "x64/python.exe"
+          Set-Location $source.FullName
+          & $python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright --distpath "$env:RUNNER_TEMP/dist" quick_login.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item README.md "$env:RUNNER_TEMP/dist/$env:APP_NAME/"
       - name: Check desktop startup
+        working-directory: ${{ runner.temp }}
         run: |
           $exe = "dist/$env:APP_NAME/$env:APP_NAME.exe"
           $data = Join-Path $env:RUNNER_TEMP "quick-login-smoke"
@@ -48,9 +58,11 @@ jobs:
             if (!$process.HasExited) { Stop-Process -Id $process.Id }
           }
       - name: Create ZIP
+        working-directory: ${{ runner.temp }}
         run: |
           Compress-Archive -Path "dist/$env:APP_NAME" -DestinationPath $env:ARCHIVE
       - name: Publish Windows download
+        working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
