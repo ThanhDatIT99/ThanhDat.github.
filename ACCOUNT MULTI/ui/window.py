@@ -25,7 +25,7 @@ class MainWindow(QMainWindow):
         self.closing = False
         self.close_after_deletion = False
         self.browser_ready = False
-        self.setWindowTitle("Multi-Account Quick Login Tool")
+        self.setWindowTitle("ACCOUNT MULTI")
         self.resize(1220, 730)
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -148,7 +148,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.logs)
 
     def warn(self, text):
-        QMessageBox.warning(self, "Multi-Account Quick Login Tool", text)
+        QMessageBox.warning(self, "ACCOUNT MULTI", text)
 
     def confirm(self, text):
         return QMessageBox.question(self, "Xác nhận", text) == QMessageBox.StandardButton.Yes

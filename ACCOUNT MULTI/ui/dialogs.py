@@ -26,7 +26,7 @@ class UnlockDialog(QDialog):
         super().__init__()
         self.db = db
         self.first = db.meta("salt") is None
-        self.setWindowTitle("Multi-Account Quick Login Tool")
+        self.setWindowTitle("ACCOUNT MULTI")
         self.setMinimumWidth(410)
         layout = QFormLayout(self)
         layout.addRow(QLabel("Tạo mật khẩu chính" if self.first else "Mở khóa dữ liệu tài khoản"))

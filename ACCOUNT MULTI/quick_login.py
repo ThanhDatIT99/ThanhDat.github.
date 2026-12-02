@@ -18,7 +18,7 @@ def main():
     args = parser.parse_args()
 
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("Multi-Account Quick Login Tool")
+    app.setApplicationName("ACCOUNT MULTI")
     app.setStyle("Fusion")
     app.setStyleSheet("""
         QMainWindow, QDialog { background: #f4f6fa; }

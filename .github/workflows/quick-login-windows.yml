@@ -1,4 +1,4 @@
-name: Build Quick Login for Windows
+name: Build ACCOUNT MULTI for Windows
 
 on:
   push:
@@ -14,9 +14,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      APP_NAME: Multi-Account Quick Login Tool
-      ARCHIVE: Multi-Account-Quick-Login-Windows-x64.zip
-      RELEASE_TAG: v0.1.0-quick-login
+      APP_NAME: ACCOUNT MULTI
+      ARCHIVE: ACCOUNT-MULTI-Windows-x64.zip
+      RELEASE_TAG: account-multi-v0.1.0
     steps:
       - name: Download source and build
         working-directory: ${{ runner.temp }}
@@ -33,7 +33,7 @@ jobs:
             Select-Object -First 1
           if (!$pythonHome) { throw "Python 3.12 not found in runner tool cache." }
           $python = Join-Path $pythonHome.FullName "x64/python.exe"
-          Set-Location $source.FullName
+          Set-Location (Join-Path $source.FullName "ACCOUNT MULTI")
           & $python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m PyInstaller --noconfirm --onedir --windowed --name "$env:APP_NAME" --collect-all playwright --distpath "$env:RUNNER_TEMP/dist" quick_login.py
@@ -70,6 +70,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:RELEASE_TAG $env:ARCHIVE --clobber --repo $env:GITHUB_REPOSITORY
           } else {
-            gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "Multi-Account Quick Login Tool - Giai đoạn 1" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp Multi-Account Quick Login Tool.exe. Cần cài Google Chrome."
+            gh release create $env:RELEASE_TAG $env:ARCHIVE --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --prerelease --title "ACCOUNT MULTI - Giai đoạn 1" --notes "Windows 64-bit. Giải nén ZIP và nhấp đúp ACCOUNT MULTI.exe. Cần cài Google Chrome."
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
